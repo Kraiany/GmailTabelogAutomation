@@ -43,7 +43,8 @@ function generateReservationSummary() {
     newDate:  getIdx('New Reservation Date'),
     newTime:  getIdx('New Reservation Time'),
     guests:   getIdx('Guest Count'),
-    bookingId: getIdx('Booking ID')
+    bookingId: getIdx('Booking ID'),
+    requestType: getIdx('Request Type')
   };
 
   const summaryMap = new Map();
@@ -74,14 +75,31 @@ function generateReservationSummary() {
     return { total, children };
   };
 
+  // Rows come in the order the emails arrived, so the last row of a booking
+  // is its latest event. Status: Cancelled (cancel email), Changed (change
+  // email) or Active (new booking). A cancellation stays cancelled.
   rows.forEach(row => {
     const bId = row[idx.bookingId];
     if (!bId || bId === "N/A") return;
 
+    const previous = summaryMap.get(bId);
+    const requestType = String(row[idx.requestType] || '').trim();
+    let status = requestType === 'cancel' ? 'Cancelled'
+               : requestType === 'change' ? 'Changed'
+               : 'Active';
+    if (previous && previous[7] === 'Cancelled') status = 'Cancelled';
+
     let finalDate = isInvalid(row[idx.newDate]) ? row[idx.origDate] : row[idx.newDate];
     let finalTime = isInvalid(row[idx.newTime]) ? row[idx.origTime] : row[idx.newTime];
-    
-    const guestData = parseGuests(row[idx.guests]);
+    let guestData = parseGuests(row[idx.guests]);
+
+    // A cancellation email may not repeat the date or guests: keep the values
+    // the booking already had, so the cancelled booking is not dropped
+    if (isInvalid(finalDate) && previous) {
+      finalDate = previous[1];
+      finalTime = previous[2];
+      guestData = { total: previous[3], children: previous[4] };
+    }
 
     if (isInvalid(finalDate)) return;
 
@@ -107,11 +125,12 @@ function generateReservationSummary() {
       guestData.total,
       guestData.children,
       combinedDateTime,
-      dayOfWeek
+      dayOfWeek,
+      status
     ]);
   });
 
-  const outputHeaders = [['Booking ID', 'Final Date', 'Final Time', 'Total Guests', 'Children', 'DateTime', 'Day of the Week']];
+  const outputHeaders = [['Booking ID', 'Final Date', 'Final Time', 'Total Guests', 'Children', 'DateTime', 'Day of the Week', 'Status']];
   const outputData = Array.from(summaryMap.values());
 
   // Sort by DateTime (Column index 5)
